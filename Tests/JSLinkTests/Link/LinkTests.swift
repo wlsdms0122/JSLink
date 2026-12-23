@@ -92,7 +92,7 @@ struct LinkTests {
         let entered = Tally(), opened = Tally(), returned = Tally()
         let transport = ProbeTransport(onSend: { _ in
             entered.increment()
-            await opened.reached(1)
+            try await opened.reached(1)
         })
         let sut = stack.link(over: transport)
         
@@ -101,7 +101,7 @@ struct LinkTests {
             try await sut.send(Data([1]))
             returned.increment()
         }
-        await entered.reached(1)
+        try await entered.reached(1)
         let returnedEarly = returned.count
         
         opened.increment()
@@ -159,12 +159,12 @@ struct LinkTests {
             var iterator = stream.makeAsyncIterator()
             return try await iterator.next()
         }
-        await transport.pulls.reached(1)
+        try await transport.pulls.reached(1)
         reading.cancel()
         
         // Then
         #expect(try await reading.value == nil)
-        await transport.releases.reached(1)
+        try await transport.releases.reached(1)
         #expect(transport.releases.count == 1)
     }
     
@@ -182,7 +182,7 @@ struct LinkTests {
         }
         
         // Then
-        await transport.releases.reached(1)
+        try await transport.releases.reached(1)
         #expect(transport.releases.count == 1)
     }
     
@@ -196,7 +196,7 @@ struct LinkTests {
         _ = try await sut.receive()
         
         // Then
-        await transport.releases.reached(1)
+        try await transport.releases.reached(1)
         #expect(transport.releases.count == 1)
     }
     

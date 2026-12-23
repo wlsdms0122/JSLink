@@ -21,7 +21,8 @@ struct ChannelTests {
         func receive() async throws -> AsyncThrowingStream<Data, any Error> {
             AsyncThrowingStream(unfolding: {
                 entered.increment()
-                await opened.reached(1)
+                // An unstructured task does not inherit the cancellation of the read.
+                _ = await Task { try? await opened.reached(1) }.value
                 
                 return nil
             })
@@ -132,7 +133,7 @@ struct ChannelTests {
         transport.deliver(Data([1]))
         transport.finish()
         let task = try await sut.attach(transport, as: "a")
-        await transport.pulls.reached(1)
+        try await transport.pulls.reached(1)
         let idsBeforeReading = await sut.ids
         
         // When
@@ -156,7 +157,7 @@ struct ChannelTests {
             transport.deliver(Data([1]))
         }
         try await sut.attach(transport, as: "a")
-        await transport.pulls.reached(1)
+        try await transport.pulls.reached(1)
         
         // When
         var iterator = try await sut.receive().makeAsyncIterator()
@@ -213,10 +214,10 @@ struct ChannelTests {
         let entered = Tally(), opened = Tally()
         let slow = ProbeTransport(onReceive: {
             entered.increment()
-            await opened.reached(1)
+            try await opened.reached(1)
         })
         let attaching = Task { try await sut.attach(slow, as: "a") }
-        await entered.reached(1)
+        try await entered.reached(1)
         
         // When
         await #expect(throws: ChannelError.duplicateID) { try await sut.attach(ProbeTransport(), as: "a") }
@@ -251,7 +252,7 @@ struct ChannelTests {
         // Given
         let transport = ProbeTransport()
         let task = try await sut.attach(transport, as: "a")
-        await transport.pulls.reached(1)
+        try await transport.pulls.reached(1)
         
         // When
         await sut.detach(id: "a")
@@ -260,7 +261,7 @@ struct ChannelTests {
         // Then
         #expect(idsAfterDetach.isEmpty)
         await #expect(throws: CancellationError.self) { try await task.value }
-        await transport.releases.reached(1)
+        try await transport.releases.reached(1)
         
         try await transport.send(Data([1]))
         #expect(transport.sent == [Data([1])])
@@ -272,7 +273,7 @@ struct ChannelTests {
         let transport = ProbeTransport()
         transport.deliver(Data([1]))
         let task = try await sut.attach(transport, as: "a")
-        await transport.pulls.reached(1)
+        try await transport.pulls.reached(1)
         
         // When
         await sut.detach(id: "a")
@@ -286,7 +287,7 @@ struct ChannelTests {
         // Given
         let transport = ProbeTransport()
         let task = try await sut.attach(transport, as: "a")
-        await transport.pulls.reached(1)
+        try await transport.pulls.reached(1)
         
         // When
         task.cancel()
@@ -301,7 +302,7 @@ struct ChannelTests {
         // Given
         let old = StubbornLink(), new = ProbeTransport()
         let task = try await sut.attach(old, as: "a")
-        await old.entered.reached(1)
+        try await old.entered.reached(1)
         await sut.detach(id: "a")
         try await sut.attach(new, as: "a")
         
@@ -321,11 +322,11 @@ struct ChannelTests {
         let entered = Tally(), opened = Tally()
         let slow = ProbeTransport(onReceive: {
             entered.increment()
-            await opened.reached(1)
+            try await opened.reached(1)
         })
         let new = ProbeTransport()
         let attaching = Task { try await sut.attach(slow, as: "a") }
-        await entered.reached(1)
+        try await entered.reached(1)
         
         // When
         await sut.detach(id: "a")
@@ -334,7 +335,7 @@ struct ChannelTests {
         
         // Then
         await #expect(throws: CancellationError.self) { _ = try await attaching.value }
-        await slow.releases.reached(1)
+        try await slow.releases.reached(1)
         
         try await sut.send(Data([1]), to: "a")
         #expect(new.sent == [Data([1])])
@@ -403,13 +404,13 @@ struct ChannelTests {
         var sut: Channel<Data>? = Channel()
         let task = try await sut?.attach(transport, as: "a")
         let stream = try await sut?.receive()
-        await transport.pulls.reached(1)
+        try await transport.pulls.reached(1)
         
         // When
         sut = nil
         
         // Then
-        await transport.releases.reached(1)
+        try await transport.releases.reached(1)
         await #expect(throws: CancellationError.self) { try await task?.value }
         
         var iterator = stream?.makeAsyncIterator()

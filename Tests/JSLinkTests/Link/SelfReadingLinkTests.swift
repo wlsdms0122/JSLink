@@ -49,12 +49,12 @@ struct SelfReadingLinkTests {
         // When
         do {
             let inbox = try await sut.receive()
-            await transport.pulls.reached(1)
+            try await transport.pulls.reached(1)
             withExtendedLifetime(inbox) { }
         }
         
         // Then
-        await transport.releases.reached(1)
+        try await transport.releases.reached(1)
         #expect(transport.releases.count == 1)
     }
     
@@ -68,7 +68,7 @@ struct SelfReadingLinkTests {
         
         // When
         let inbox = try await sut.receive()
-        await transport.releases.reached(1)
+        try await transport.releases.reached(1)
         
         // Then
         var iterator = inbox.makeAsyncIterator()

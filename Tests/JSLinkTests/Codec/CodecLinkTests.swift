@@ -70,7 +70,7 @@ struct CodecLinkTests {
         #expect(transport.pulls.count == 1)
         #expect(transport.sent.isEmpty)
         
-        await transport.releases.reached(1)
+        try await transport.releases.reached(1)
         #expect(transport.releases.count == 1)
     }
     
