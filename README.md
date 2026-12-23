@@ -33,6 +33,9 @@ actor PipeTransport: Transport {
     init(input: FileHandle, output: FileHandle) {
         self.input = input
         self.output = output
+        
+        // A write to a closed pipe throws instead of ending the process.
+        _ = fcntl(output.fileDescriptor, F_SETNOSIGPIPE, 1)
     }
     
     func send(_ message: Data) async throws {

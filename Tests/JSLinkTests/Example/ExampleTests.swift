@@ -55,6 +55,19 @@ struct ExampleTests {
         await #expect(throws: PipeError.truncated) { try await iterator.next() }
     }
     
+    @Test("send throws after the peer closed its reading end")
+    func sendToClosedPipeThrows() async throws {
+        // Given
+        let forth = Pipe(), back = Pipe()
+        let sut = PipeTransport(input: back.fileHandleForReading, output: forth.fileHandleForWriting)
+        
+        // When
+        try forth.fileHandleForReading.close()
+        
+        // Then
+        await #expect(throws: (any Error).self) { try await sut.send(Data([1])) }
+    }
+    
     @Test("Stacks of several layers are gathered by a channel")
     func stackedLayers() async throws {
         // Given
