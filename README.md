@@ -131,10 +131,11 @@ for await (id, note) in try await channel.receive() {
 
 ## Writing a layer that reads by itself
 
-A layer that needs to receive in order to keep its promise, such as one that waits for an acknowledgement in `send`, cannot only pull: nobody would read the acknowledgement while the layer above waits. Such a layer runs a task that reads, and takes on two duties.
+A layer that needs to receive in order to keep its promise, such as one that waits for an acknowledgement in `send`, cannot only pull: nobody would read the acknowledgement while the layer above waits. Such a layer runs a task that reads, and takes on duties of its own.
 
 - When the stream above is released, cancel the task, so that the bottom learns that nobody reads.
 - When its buffer is full, do not stop reading to wait for room. End the link with an error, or agree on a window with the peer.
+- When the link ends, fail whatever waits for the peer and every later `send`, because nobody reads the answer any more.
 
 See [the example](Tests/JSLinkTests/Example/ReliableLink.swift).
 

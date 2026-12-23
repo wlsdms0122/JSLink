@@ -11,7 +11,8 @@ import JSLink
 /// A layer that reads by itself: `send` returns once the peer's layer took the message.
 ///
 /// The receive side has to be open for an acknowledgement to be read. Messages wait
-/// for the reader up to `limit`; one more ends the link with an error.
+/// for the reader up to `limit`; one more ends the link with an error. Once the
+/// receive side has ended, nobody reads acknowledgements, and `send` throws.
 actor ReliableLink<Body: Codable & Sendable>: Link {
     enum Failure: Error {
         case overflow
@@ -24,6 +25,7 @@ actor ReliableLink<Body: Codable & Sendable>: Link {
     
     private var number = 0
     private var acknowledgements: [Int: AsyncThrowingStream<Void, any Error>.Continuation] = [:]
+    private var ending: (any Error)?
     
     // MARK: - Initializer
     init(over lower: some Link<Reliable<Body>>, limit: Int) {
@@ -33,6 +35,8 @@ actor ReliableLink<Body: Codable & Sendable>: Link {
     
     // MARK: - Public
     func send(_ message: Body) async throws {
+        if let ending { throw ending }
+        
         number += 1
         let number = number
         
@@ -91,6 +95,7 @@ actor ReliableLink<Body: Codable & Sendable>: Link {
     }
     
     private func close(throwing error: any Error) {
+        ending = error
         acknowledgements.values.forEach { $0.finish(throwing: error) }
     }
 }

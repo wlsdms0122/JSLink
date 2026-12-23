@@ -77,5 +77,54 @@ struct SelfReadingLinkTests {
         #expect(transport.sent.count == 1)
     }
     
+    @Test("send throws after the link ended by overflow")
+    func sendAfterOverflowThrows() async throws {
+        // Given
+        let transport = ProbeTransport()
+        let sut = ReliableLink<String>(over: CodecLink(over: transport, codec: codec), limit: 1)
+        transport.deliver(try codec.encode(Reliable.data(1, "kept")))
+        transport.deliver(try codec.encode(Reliable.data(2, "over")))
+        
+        // When
+        let inbox = try await sut.receive()
+        try await transport.releases.reached(1)
+        
+        // Then
+        await #expect(throws: ReliableLink<String>.Failure.overflow) { for try await _ in inbox { } }
+        await #expect(throws: ReliableLink<String>.Failure.overflow) { try await sut.send("late") }
+    }
+    
+    @Test("send throws after the peer closed the link")
+    func sendAfterClosureThrows() async throws {
+        // Given
+        let transport = ProbeTransport()
+        let sut = ReliableLink<String>(over: CodecLink(over: transport, codec: codec), limit: 8)
+        transport.finish()
+        
+        // When
+        for try await _ in try await sut.receive() { }
+        
+        // Then
+        await #expect(throws: ReliableLink<String>.Failure.closed) { try await sut.send("late") }
+    }
+    
+    @Test("A send that waits for its acknowledgement throws when the link ends")
+    func waitingSendThrowsAtEnd() async throws {
+        // Given
+        let handed = Tally()
+        let transport = ProbeTransport(onSend: { _ in handed.increment() })
+        let sut = ReliableLink<String>(over: CodecLink(over: transport, codec: codec), limit: 8)
+        let inbox = try await sut.receive()
+        let sending = Task { try await sut.send("waiting") }
+        try await handed.reached(1)
+        
+        // When
+        transport.finish()
+        
+        // Then
+        await #expect(throws: ReliableLink<String>.Failure.closed) { try await sending.value }
+        withExtendedLifetime(inbox) { }
+    }
+    
     // MARK: - Private
 }
