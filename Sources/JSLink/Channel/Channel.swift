@@ -7,86 +7,121 @@
 
 import Foundation
 
-public actor Channel<E: Envelope>: Sendable {
+/// Gathers many links into one place to read.
+///
+/// A channel is where stacking stops: it is not a conversation between two ends,
+/// so it is not a link. The end of a member is not the end of the channel.
+///
+/// At most one message per member is held until it is read, and members take turns
+/// in the order their messages came. A member is not pulled further meanwhile, so
+/// its end is seen only after its earlier messages were read.
+///
+/// When the peer changes, change the id too. A reply to a message from the old peer
+/// would otherwise reach the new one.
+///
+/// Releasing the channel gives up receiving from every member and ends the stream
+/// of `receive()`.
+public actor Channel<Message: Sendable> {
     // MARK: - Property
-    /// The unique identifier of the channel.
-    public let id: String
-    /// Attached connetions.
-    private var states: [String: ConnectionState] = [:]
+    private var members: [String: Member<Message>] = [:]
+    private let handoff = Handoff<(id: String, message: Message)>()
     
-    private var continuation: AsyncStream<(E, String)>.Continuation? {
-        didSet {
-            oldValue?.finish()
-        }
-    }
-
+    /// The ids of the attached members. An id whose link is still being opened is not included.
+    public var ids: Set<String> { Set(members.filter { $0.value.task != nil }.keys) }
+    
     // MARK: - Initializer
-    public init(id: String) {
-        self.id = id
-    }
-
+    public init() { }
+    
     // MARK: - Public
-    public func attach(connection: Connection, as id: String) async throws {
-        states[id] = ConnectionState(
-            connection: connection,
-            task: try await receive(from: connection, as: id)
-        )
+    /// Returns once the link is a member and its receive side is open.
+    /// The task ends when the member does: it returns on graceful closure, throws on
+    /// abnormal death, and throws `CancellationError` when the member was detached.
+    ///
+    /// The id is taken from the moment of the call, and is free again when the
+    /// receive side could not be opened. Detaching the id meanwhile makes this call
+    /// throw `CancellationError`.
+    @discardableResult
+    public func attach(_ link: any Link<Message>, as id: String) async throws -> Task<Void, any Error> {
+        guard members[id] == nil else { throw ChannelError.duplicateID }
+        
+        let member = Member(link: link)
+        members[id] = member
+        
+        let stream: AsyncThrowingStream<Message, any Error>
+        do {
+            stream = try await link.receive()
+        } catch {
+            remove(id: id, attachment: member.attachment)
+            throw error
+        }
+        
+        guard members[id]?.attachment == member.attachment else { throw CancellationError() }
+        
+        let task = receive(from: stream, as: id, attachment: member.attachment)
+        members[id]?.task = task
+        
+        return task
     }
     
+    /// Gives up receiving from the member and frees its id. The link is not closed.
+    ///
+    /// The message the member was waiting to hand over is lost.
     public func detach(id: String) {
-        guard let connection = states[id] else { return }
-        
-        states[id] = nil
-        
-        connection.task.cancel()
+        members.removeValue(forKey: id)?.task?.cancel()
     }
     
-    public func send(_ envelope: E, to id: String? = nil) async throws {
-        if let id {
-            guard let state = states[id] else { throw ChannelError.unknownID }
-            // Send data to the connection.
-            try await send(envelope, to: state.connection)
-        } else {
-            // Broadcast data to all connections if the id not specified.
-            for state in states.values {
-                try await send(envelope, to: state.connection)
-            }
-        }
+    /// Sends to one member. Throws `ChannelError.unknownID` when there is none,
+    /// and otherwise what the link throws.
+    public func send(_ message: Message, to id: String) async throws {
+        guard let member = members[id], member.task != nil else { throw ChannelError.unknownID }
+        
+        try await member.link.send(message)
     }
-
-    public func receive() async throws -> AsyncStream<(E, String)> {
-        AsyncStream { continuation in
-            self.continuation = continuation
-        }
+    
+    /// Opens the stream of messages from every member.
+    ///
+    /// It is read from one place at a time. Throws `ChannelError.alreadyReceiving`
+    /// while an earlier stream is held, and can be opened again once that is released.
+    public func receive() throws -> AsyncStream<(id: String, message: Message)> {
+        guard let reader = HandoffReader(handoff) else { throw ChannelError.alreadyReceiving }
+        
+        return AsyncStream(unfolding: { await reader.next() })
     }
     
     // MARK: - Private
-    private func send(_ envelope: E, to connection: Connection) async throws {
-        let data = try connection.codec.encode(envelope)
-        try await connection.transport.send(data)
-    }
-    
     private func receive(
-        from connection: Connection,
-        as id: String
-    ) async throws -> Task<Void, any Error> {
-        let stream = try await connection.transport.receive()
-        
-        return Task { [weak self] in
+        from stream: AsyncThrowingStream<Message, any Error>,
+        as id: String,
+        attachment: UUID
+    ) -> Task<Void, any Error> {
+        Task { [weak self, handoff] in
+            let result: Result<Void, any Error>
             do {
-                for try await data in stream {
-                    do {
-                        let envelope = try connection.codec.decode(E.self, from: data)
-                        await self?.continuation?.yield((envelope, id))
-                    } catch {
-                        try? await self?.send(E.error(JSLinkError(code: .decodingFailed, message: error.localizedDescription)), to: connection)
-                    }
+                for try await message in stream {
+                    try await handoff.put((id, message))
                 }
+                
+                result = .success(())
             } catch {
-                // Link died abnormally. Same exit path as graceful finish.
+                result = .failure(error)
             }
             
-            await self?.detach(id: id)
+            await self?.remove(id: id, attachment: attachment)
+            
+            // A cancelled read may end in any way the link likes.
+            try Task.checkCancellation()
+            try result.get()
         }
+    }
+    
+    private func remove(id: String, attachment: UUID) {
+        guard members[id]?.attachment == attachment else { return }
+        
+        members[id] = nil
+    }
+    
+    deinit {
+        members.values.forEach { $0.task?.cancel() }
+        handoff.finish()
     }
 }
