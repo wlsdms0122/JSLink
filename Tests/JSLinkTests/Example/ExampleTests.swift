@@ -1,0 +1,114 @@
+//
+//  ExampleTests.swift
+//  JSLinkTests
+//
+//  Created by JSilver on 12/24/26.
+//
+
+import CryptoKit
+import Foundation
+import Testing
+import JSLink
+
+/// The code of the README, run over real pipes.
+@Suite("README examples", .timeLimit(.minutes(1)))
+struct ExampleTests {
+    // MARK: - Property
+    // MARK: - Initializer
+    // MARK: - Test
+    @Test("The thinnest stack talks to a peer until the peer closes")
+    func thinnestStack() async throws {
+        // Given
+        let forth = Pipe(), back = Pipe()
+        let near = PipeTransport(input: back.fileHandleForReading, output: forth.fileHandleForWriting)
+        let far = PipeTransport(input: forth.fileHandleForReading, output: back.fileHandleForWriting)
+        let peer = CodecLink(Note.self, over: far, codec: .json())
+        
+        // When
+        let talking = Task { try await talk(over: near) }
+        
+        var iterator = try await peer.receive().makeAsyncIterator()
+        let received = try await iterator.next()
+        try await peer.send(Note(text: "bye"))
+        try back.fileHandleForWriting.close()
+        
+        // Then
+        #expect(received?.text == "hello")
+        try await talking.value
+    }
+    
+    @Test("A medium cut in the middle of a message ends the link with an error")
+    func truncatedMessageEndsLink() async throws {
+        // Given
+        let pipe = Pipe()
+        let sut = PipeTransport(input: pipe.fileHandleForReading, output: pipe.fileHandleForWriting)
+        try await sut.send(Data([1, 0x0A, 2]))
+        try pipe.fileHandleForWriting.write(contentsOf: Data([0, 0, 0, 9, 1]))
+        try pipe.fileHandleForWriting.close()
+        
+        // When
+        var iterator = try await sut.receive().makeAsyncIterator()
+        let first = try await iterator.next()
+        
+        // Then
+        #expect(first == Data([1, 0x0A, 2]))
+        await #expect(throws: PipeError.truncated) { try await iterator.next() }
+    }
+    
+    @Test("Stacks of several layers are gathered by a channel")
+    func stackedLayers() async throws {
+        // Given
+        let key = SymmetricKey(size: .bits256)
+        let (nearA, farA) = pair()
+        let (nearB, farB) = pair()
+        let answering = Task { try await answer(["a": nearA, "b": nearB], key: key) }
+        
+        // When
+        var replies: [String] = []
+        for (far, text) in [(farA, "from a"), (farB, "from b")] {
+            let peer = CodecLink(Note.self, over: SealLink(lower: far, key: key), codec: .json())
+            try await peer.send(Note(text: text))
+            
+            var iterator = try await peer.receive().makeAsyncIterator()
+            replies.append(try await iterator.next()?.text ?? "")
+        }
+        answering.cancel()
+        try await answering.value
+        
+        // Then
+        #expect(replies == ["FROM A", "FROM B"])
+    }
+    
+    // MARK: - Private
+    private func talk(over transport: PipeTransport) async throws {
+        let link = CodecLink(Note.self, over: transport, codec: .json())
+        
+        try await link.send(Note(text: "hello"))
+        
+        for try await note in try await link.receive() {
+            print(note.text)
+        }
+    }
+    
+    private func answer(_ transports: [String: PipeTransport], key: SymmetricKey) async throws {
+        let channel = Channel<Note>()
+        
+        for (id, transport) in transports {
+            let sealed = SealLink(lower: transport, key: key)
+            try await channel.attach(CodecLink(over: sealed, codec: .json()), as: id)
+        }
+        
+        for await (id, note) in try await channel.receive() {
+            try await channel.send(Note(text: note.text.uppercased()), to: id)
+        }
+    }
+    
+    private func pair() -> (PipeTransport, PipeTransport) {
+        let forth = Pipe(), back = Pipe()
+        
+        return (
+            PipeTransport(input: back.fileHandleForReading, output: forth.fileHandleForWriting),
+            PipeTransport(input: forth.fileHandleForReading, output: back.fileHandleForWriting)
+        )
+    }
+}
