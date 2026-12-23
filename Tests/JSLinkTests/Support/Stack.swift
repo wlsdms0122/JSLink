@@ -26,7 +26,10 @@ enum Stack: Int, CaseIterable, Sendable {
             MaskLink(over: transport, mask: 0x5A)
         
         case .triple:
-            MaskLink(over: MaskLink(over: MaskLink(over: transport, mask: 0x5A), mask: 0x0F), mask: 0x33)
+            MaskLink(
+                over: CodecLink(Data.self, over: MaskLink(over: transport, mask: 0x5A), codec: .json()),
+                mask: 0x33
+            )
         }
     }
     
