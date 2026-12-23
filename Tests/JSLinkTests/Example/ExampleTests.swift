@@ -10,7 +10,7 @@ import Foundation
 import Testing
 import JSLink
 
-/// The code of the README, run over real pipes.
+/// The code of the README, run over real pipes and over a bottom driven by the test.
 @Suite("README examples", .timeLimit(.minutes(1)))
 struct ExampleTests {
     // MARK: - Property
@@ -119,6 +119,31 @@ struct ExampleTests {
         #expect(replies == ["FROM A", "FROM B"])
     }
     
+    @Test("A peer that leaves without its answer does not keep the others from theirs")
+    func leavingPeerDoesNotEndOthers() async throws {
+        // Given
+        let key = SymmetricKey(size: .bits256)
+        let answered = Tally()
+        let leaving = ProbeTransport(onSend: { _ in throw ProbeError.died })
+        let staying = ProbeTransport(onSend: { _ in answered.increment() })
+        leaving.deliver(try await sealed(Note(text: "bye"), with: key))
+        leaving.finish()
+        
+        let answering = Task { try await answer(["leaving": leaving, "staying": staying], key: key) }
+        
+        // The second pull comes after the loop took the message of the first.
+        try await leaving.pulls.reached(2)
+        
+        // When
+        staying.deliver(try await sealed(Note(text: "hello"), with: key))
+        try await answered.reached(1)
+        answering.cancel()
+        try await answering.value
+        
+        // Then
+        #expect(staying.sent.count == 1)
+    }
+    
     // MARK: - Private
     private func talk(over transport: PipeTransport) async throws {
         let link = CodecLink(Note.self, over: transport, codec: .json())
@@ -130,7 +155,7 @@ struct ExampleTests {
         }
     }
     
-    private func answer(_ transports: [String: PipeTransport], key: SymmetricKey) async throws {
+    private func answer(_ transports: [String: some Transport], key: SymmetricKey) async throws {
         let channel = Channel<Note>()
         
         for (id, transport) in transports {
@@ -139,8 +164,20 @@ struct ExampleTests {
         }
         
         for await (id, note) in try await channel.receive() {
-            try await channel.send(Note(text: note.text.uppercased()), to: id)
+            do {
+                try await channel.send(Note(text: note.text.uppercased()), to: id)
+            } catch {
+                print("\(id) was not answered: \(error)")
+            }
         }
+    }
+    
+    /// The bytes of a note as the stack of `answer` reads them.
+    private func sealed(_ note: Note, with key: SymmetricKey) async throws -> Data {
+        let transport = ProbeTransport()
+        try await CodecLink(over: SealLink(lower: transport, key: key), codec: .json()).send(note)
+        
+        return transport.sent[0]
     }
     
     private func pair() -> (PipeTransport, PipeTransport) {

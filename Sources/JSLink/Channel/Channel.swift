@@ -72,6 +72,9 @@ public actor Channel<Message: Sendable> {
     
     /// Sends to one member. Throws `ChannelError.unknownID` when there is none,
     /// and otherwise what the link throws.
+    ///
+    /// The member whose message was just read may have ended already, so an answer
+    /// to it can throw while the other members go on.
     public func send(_ message: Message, to id: String) async throws {
         guard let member = members[id], member.task != nil else { throw ChannelError.unknownID }
         

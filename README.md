@@ -123,9 +123,15 @@ for (id, transport) in transports {
 }
 
 for await (id, note) in try await channel.receive() {
-    try await channel.send(Note(text: note.text.uppercased()), to: id)
+    do {
+        try await channel.send(Note(text: note.text.uppercased()), to: id)
+    } catch {
+        print("\(id) was not answered: \(error)")
+    }
 }
 ```
+
+A member may have ended by the time its message is answered. That is the end of the member, not of the channel, so the loop goes on for the others.
 
 `attach` returns a task that ends with its member, so whoever attached a link learns how it ended. The channel holds at most one unread message per member and does not pull a member further until that message is read.
 
