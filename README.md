@@ -136,6 +136,6 @@ A layer that needs to receive in order to keep its promise, such as one that wai
 - When the stream above is released, cancel the task, so that the bottom learns that nobody reads.
 - When its buffer is full, do not stop reading to wait for room. End the link with an error, or agree on a window with the peer.
 
-See [the example](Tests/JSLinkTests/Support/ReliableLink.swift).
+See [the example](Tests/JSLinkTests/Example/ReliableLink.swift).
 
-The examples on this page are built and run by [the tests](Tests/JSLinkTests/Example).
+The examples on this page, the linked ones included, are built and run by [the tests beside them](Tests/JSLinkTests/Example).
