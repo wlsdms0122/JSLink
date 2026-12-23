@@ -27,7 +27,7 @@ actor PipeTransport: Transport {
         try output.write(contentsOf: length + message)
     }
     
-    func receive() async throws -> AsyncThrowingStream<Data, any Error> {
+    nonisolated func receive() async throws -> AsyncThrowingStream<Data, any Error> {
         let input = input
         let chunks = AsyncThrowingStream<Data, any Error>(bufferingPolicy: .bufferingOldest(256)) { continuation in
             input.readabilityHandler = { handle in

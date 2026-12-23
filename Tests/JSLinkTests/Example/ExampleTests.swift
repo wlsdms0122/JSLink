@@ -68,6 +68,33 @@ struct ExampleTests {
         await #expect(throws: (any Error).self) { try await sut.send(Data([1])) }
     }
     
+    @Test("The receive side opens while a send waits for the peer to read")
+    func receiveOpensDuringSend() async throws {
+        // Given
+        let forth = Pipe(), back = Pipe()
+        let sut = PipeTransport(input: back.fileHandleForReading, output: forth.fileHandleForWriting)
+        let peer = PipeTransport(input: forth.fileHandleForReading, output: back.fileHandleForWriting)
+        let large = Data(repeating: 7, count: 200_000)
+        let sending = Task { try await sut.send(large) }
+        
+        // Returns once the pipe holds a part of the message, without taking it.
+        var readable = pollfd(fd: forth.fileHandleForReading.fileDescriptor, events: Int16(POLLIN), revents: 0)
+        _ = poll(&readable, 1, -1)
+        
+        // When
+        var iterator = try await sut.receive().makeAsyncIterator()
+        try await peer.send(Data([1]))
+        let received = try await iterator.next()
+        
+        var peerIterator = try await peer.receive().makeAsyncIterator()
+        let peerReceived = try await peerIterator.next()
+        try await sending.value
+        
+        // Then
+        #expect(received == Data([1]))
+        #expect(peerReceived == large)
+    }
+    
     @Test("Stacks of several layers are gathered by a channel")
     func stackedLayers() async throws {
         // Given
