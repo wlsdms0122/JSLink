@@ -21,8 +21,8 @@ struct SelfReadingLinkTests {
     func sendDoesNotDeadlock() async throws {
         // Given
         let (near, far) = LoopTransport.pair()
-        let sut = ReliableLink<_, String>(over: CodecLink(over: near, codec: codec), limit: 8)
-        let peer = ReliableLink<_, String>(over: CodecLink(over: far, codec: codec), limit: 8)
+        let sut = ReliableLink<String>(over: CodecLink(over: near, codec: codec), limit: 8)
+        let peer = ReliableLink<String>(over: CodecLink(over: far, codec: codec), limit: 8)
         let inbox = try await sut.receive()
         let peerInbox = try await peer.receive()
         
@@ -44,7 +44,7 @@ struct SelfReadingLinkTests {
     func droppingReachesBottom() async throws {
         // Given
         let transport = ProbeTransport()
-        let sut = ReliableLink<_, String>(over: CodecLink(over: transport, codec: codec), limit: 8)
+        let sut = ReliableLink<String>(over: CodecLink(over: transport, codec: codec), limit: 8)
         
         // When
         do {
@@ -62,7 +62,7 @@ struct SelfReadingLinkTests {
     func overflowEndsLink() async throws {
         // Given
         let transport = ProbeTransport()
-        let sut = ReliableLink<_, String>(over: CodecLink(over: transport, codec: codec), limit: 1)
+        let sut = ReliableLink<String>(over: CodecLink(over: transport, codec: codec), limit: 1)
         transport.deliver(try codec.encode(Reliable.data(1, "kept")))
         transport.deliver(try codec.encode(Reliable.data(2, "over")))
         
@@ -73,9 +73,7 @@ struct SelfReadingLinkTests {
         // Then
         var iterator = inbox.makeAsyncIterator()
         #expect(try await iterator.next() == "kept")
-        await #expect(throws: ReliableLink<CodecLink<ProbeTransport, Reliable<String>>, String>.Failure.overflow) {
-            try await iterator.next()
-        }
+        await #expect(throws: ReliableLink<String>.Failure.overflow) { try await iterator.next() }
         #expect(transport.sent.count == 1)
     }
     

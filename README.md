@@ -82,7 +82,7 @@ The stream tells how the link ended: it finishes on graceful closure and throws 
 
 ## Stacking layers
 
-A layer is a type that takes a link and conforms to `Link`. `AsyncThrowingStream(pulling:)` adopts the sequence beneath on demand, with no task and no buffer in between, and ends when that sequence ends.
+A layer is a type that takes a link and conforms to `Link`, so its name does not tell what lies beneath. `AsyncThrowingStream(pulling:)` adopts the sequence beneath on demand, with no task and no buffer in between, and ends when that sequence ends.
 
 ```swift
 import CryptoKit
@@ -90,8 +90,8 @@ import Foundation
 import JSLink
 
 /// Encrypts each message on its own. It does not notice replayed or dropped messages.
-struct SealLink<Lower: Link>: Link where Lower.Message == Data {
-    let lower: Lower
+struct SealLink: Link {
+    let lower: any Link<Data>
     let key: SymmetricKey
     
     func send(_ message: Data) async throws {

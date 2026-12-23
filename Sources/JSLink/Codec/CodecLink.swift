@@ -12,9 +12,9 @@ import Foundation
 /// It says nothing of its own on the wire: what it hands down is exactly what the
 /// codec encoded. A value that cannot be encoded fails that `send` alone, and the
 /// link lives on.
-public struct CodecLink<Lower: Link, Message: Codable & Sendable>: Link where Lower.Message == Data {
+public struct CodecLink<Message: Codable & Sendable>: Link {
     // MARK: - Property
-    private let lower: Lower
+    private let lower: any Link<Data>
     private let codec: any Codec
     private let unreadable: @Sendable (Data, any Error) throws -> Message
     
@@ -23,7 +23,7 @@ public struct CodecLink<Lower: Link, Message: Codable & Sendable>: Link where Lo
     /// layer above. What it throws ends the link; it throws the decoding error by default.
     public init(
         _ message: Message.Type = Message.self,
-        over lower: Lower,
+        over lower: some Link<Data>,
         codec: any Codec,
         unreadable: @escaping @Sendable (Data, any Error) throws -> Message = { _, error in throw error }
     ) {

@@ -48,6 +48,20 @@ struct ChannelTests {
         #expect(transport.sent == [Data([1])])
     }
     
+    @Test("A transport held as any Transport becomes a member")
+    func attachesAnyTransport() async throws {
+        // Given
+        let probe = ProbeTransport()
+        let transport: any Transport = probe
+        
+        // When
+        try await sut.attach(transport, as: "a")
+        try await sut.send(Data([1]), to: "a")
+        
+        // Then
+        #expect(probe.sent == [Data([1])])
+    }
+    
     @Test("send throws for an id that is not a member")
     func sendToUnknownIDThrows() async throws {
         await #expect(throws: ChannelError.unknownID) { try await sut.send(Data(), to: "a") }

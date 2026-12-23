@@ -9,13 +9,13 @@ import Foundation
 import JSLink
 
 /// A pulling layer over bytes: flips every byte with a mask.
-struct MaskLink<Lower: Link>: Link where Lower.Message == Data {
+struct MaskLink: Link {
     // MARK: - Property
-    private let lower: Lower
+    private let lower: any Link<Data>
     private let mask: UInt8
     
     // MARK: - Initializer
-    init(over lower: Lower, mask: UInt8) {
+    init(over lower: some Link<Data>, mask: UInt8) {
         self.lower = lower
         self.mask = mask
     }

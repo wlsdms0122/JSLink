@@ -12,21 +12,21 @@ import JSLink
 ///
 /// The receive side has to be open for an acknowledgement to be read. Messages wait
 /// for the reader up to `limit`; one more ends the link with an error.
-actor ReliableLink<Lower: Link, Body: Codable & Sendable>: Link where Lower.Message == Reliable<Body> {
+actor ReliableLink<Body: Codable & Sendable>: Link {
     enum Failure: Error {
         case overflow
         case closed
     }
     
     // MARK: - Property
-    private let lower: Lower
+    private let lower: any Link<Reliable<Body>>
     private let limit: Int
     
     private var number = 0
     private var acknowledgements: [Int: AsyncThrowingStream<Void, any Error>.Continuation] = [:]
     
     // MARK: - Initializer
-    init(over lower: Lower, limit: Int) {
+    init(over lower: some Link<Reliable<Body>>, limit: Int) {
         self.lower = lower
         self.limit = limit
     }

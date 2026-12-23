@@ -117,5 +117,29 @@ struct CodecLinkTests {
         #expect(received == 3.5)
     }
     
+    @Test("Layers stack over transports held as any Transport")
+    func stacksOverAnyTransport() async throws {
+        // Given
+        let pair = LoopTransport.pair()
+        let transports: [any Transport] = [pair.0, pair.1]
+        let links = transports.map { transport in
+            CodecLink(Int.self, over: MaskLink(over: transport, mask: 0x5A), codec: codec)
+        }
+        let direct: [CodecLink<Int>] = transports.map { CodecLink(over: $0, codec: codec) }
+        
+        // When
+        try await links[0].send(1)
+        try await direct[1].send(2)
+        
+        var iterator = try await links[1].receive().makeAsyncIterator()
+        var directIterator = try await direct[0].receive().makeAsyncIterator()
+        let received = try await iterator.next()
+        let directReceived = try await directIterator.next()
+        
+        // Then
+        #expect(received == 1)
+        #expect(directReceived == 2)
+    }
+    
     // MARK: - Private
 }

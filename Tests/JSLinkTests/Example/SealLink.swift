@@ -10,8 +10,8 @@ import Foundation
 import JSLink
 
 /// Encrypts each message on its own. It does not notice replayed or dropped messages.
-struct SealLink<Lower: Link>: Link where Lower.Message == Data {
-    let lower: Lower
+struct SealLink: Link {
+    let lower: any Link<Data>
     let key: SymmetricKey
     
     func send(_ message: Data) async throws {

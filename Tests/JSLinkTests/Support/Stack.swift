@@ -17,7 +17,7 @@ enum Stack: Int, CaseIterable, Sendable {
     // MARK: - Property
     // MARK: - Initializer
     // MARK: - Public
-    func link(over transport: some Transport) -> any Link<Data> {
+    func link(over transport: some Link<Data>) -> any Link<Data> {
         switch self {
         case .bare:
             transport

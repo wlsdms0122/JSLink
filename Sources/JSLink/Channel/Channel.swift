@@ -41,7 +41,7 @@ public actor Channel<Message: Sendable> {
     /// receive side could not be opened. Detaching the id meanwhile makes this call
     /// throw `CancellationError`.
     @discardableResult
-    public func attach(_ link: any Link<Message>, as id: String) async throws -> Task<Void, any Error> {
+    public func attach(_ link: some Link<Message>, as id: String) async throws -> Task<Void, any Error> {
         guard members[id] == nil else { throw ChannelError.duplicateID }
         
         let member = Member(link: link)
